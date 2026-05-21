@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D 函数图像绘制</title>
+<script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/14.6.0/math.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f0f2f5; color: #333; height: 100vh; display: flex; }
+.sidebar {
+  width: 370px; min-width: 370px; background: #fff; padding: 16px;
+  display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  box-shadow: 2px 0 8px rgba(0,0,0,0.06);
+}
+.sidebar h1 { font-size: 1.3em; text-align: center; color: #d63333; margin-bottom: 4px; }
+.input-row { display: flex; gap: 6px; }
+#expr-input {
+  flex: 1; padding: 10px 14px; font-size: 1.1em; font-family: 'Consolas', 'Courier New', monospace;
+  border: 2px solid #d0d0d0; border-radius: 8px; background: #fff; color: #333; outline: none;
+}
+#expr-input:focus { border-color: #0078d4; box-shadow: 0 0 0 3px rgba(0,120,212,0.1); }
+#expr-input.invalid { border-color: #d32f2f; background: #fff5f5; }
+#plot-btn {
+  padding: 10px 18px; background: #0078d4; color: #fff; border: none; border-radius: 8px;
+  font-size: 1em; cursor: pointer; font-weight: bold; white-space: nowrap;
+}
+#plot-btn:hover { background: #106ebe; }
+
+.section-title { font-size: 0.85em; color: #888; margin-top: 4px; text-transform: uppercase; letter-spacing: 1px; }
+.btn-grid { display: grid; gap: 5px; }
+.btn-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+.btn-grid.cols-5 { grid-template-columns: repeat(5, 1fr); }
+.btn-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+
+.btn {
+  padding: 8px 4px; border: 1px solid #d0d0d0; border-radius: 6px; background: #f7f7f7;
+  color: #333; cursor: pointer; font-size: 0.9em; text-align: center; transition: all 0.1s;
+}
+.btn:hover { background: #e3e3e3; border-color: #0078d4; }
+.btn.fn { color: #8b6914; border-color: #e0d5a0; background: #fffdf0; }
+.btn.fn:hover { background: #f5ecc8; }
+.btn.op { color: #d63333; font-weight: bold; font-size: 1.1em; }
+.btn.var { color: #0066cc; font-weight: bold; font-size: 1.1em; background: #e6f0ff; }
+.btn.const { color: #2e7d32; }
+.btn.clear { background: #fff0f0; border-color: #ffaaaa; color: #d32f2f; }
+.btn.clear:hover { background: #ffe0e0; }
+
+.presets { display: flex; flex-wrap: wrap; gap: 5px; }
+.preset {
+  padding: 5px 10px; background: #f0f0f0; border: 1px solid #d0d0d0; border-radius: 14px;
+  color: #555; cursor: pointer; font-size: 0.78em; white-space: nowrap;
+}
+.preset:hover { background: #e3e3e3; color: #0078d4; border-color: #0078d4; }
+
+.range-row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.range-row label { font-size: 0.8em; color: #666; min-width: 20px; }
+.range-row input {
+  width: 55px; padding: 5px 6px; border: 1px solid #d0d0d0; border-radius: 5px;
+  background: #fff; color: #333; text-align: center; font-size: 0.85em;
+}
+#error-msg { color: #d32f2f; font-size: 0.82em; min-height: 20px; }
+#status { color: #888; font-size: 0.78em; text-align: center; }
+
+.main { flex: 1; display: flex; flex-direction: column; }
+#plot { flex: 1; }
+
+.auto-btn {
+  padding: 4px 8px; background: #f0f0f0; border: 1px solid #d0d0d0; border-radius: 4px;
+  color: #0066cc; cursor: pointer; font-size: 0.75em;
+}
+.auto-btn:hover { background: #e3e3e3; }
+.auto-btn.active { background: #d4edda; border-color: #6fbf6f; color: #2e7d32; }
+
+.z-stats {
+  display: flex; gap: 12px; font-size: 0.75em; color: #666;
+}
+.z-stats span { color: #555; }
+
+.tooltip-icon {
+  display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+  background: #ddd; color: #666; text-align: center; line-height: 13px;
+   font-size: 0.65em; cursor: help; margin-left: 4px;
+}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <h1>3D 函数图像绘制</h1>
+
+  <div class="input-row">
+    <input id="expr-input" type="text" value="sin(sqrt(x^2 + y^2))" placeholder="z = f(x, y)">
+    <button id="plot-btn">绘图</button>
+  </div>
+
+  <div id="error-msg"></div>
+
+  <div class="section-title">变量</div>
+  <div class="btn-grid cols-4">
+    <button class="btn var" onclick="insert('x')">x</button>
+    <button class="btn var" onclick="insert('y')">y</button>
+    <button class="btn const" onclick="insert('pi')">&pi;</button>
+    <button class="btn const" onclick="insert('e')">e</button>
+  </div>
+
+  <div class="section-title">运算符</div>
+  <div class="btn-grid cols-5">
+    <button class="btn op" onclick="insert('+')">+</button>
+    <button class="btn op" onclick="insert('-')">-</button>
+    <button class="btn op" onclick="insert('*')">&times;</button>
+    <button class="btn op" onclick="insert('/')">&divide;</button>
+    <button class="btn op" onclick="insert('^')">^</button>
+    <button class="btn op" onclick="insert('(')">(</button>
+    <button class="btn op" onclick="insert(')')">)</button>
+    <button class="btn op" onclick="insert('abs(')">|x|</button>
+    <button class="btn clear" onclick="clearExpr()">C</button>
+    <button class="btn clear" onclick="backspaceExpr()">&larr;</button>
+  </div>
+
+  <div class="section-title">常用函数</div>
+  <div class="btn-grid cols-4">
+    <button class="btn fn" onclick="insert('sin(')">sin</button>
+    <button class="btn fn" onclick="insert('cos(')">cos</button>
+    <button class="btn fn" onclick="insert('tan(')">tan</button>
+    <button class="btn fn" onclick="insert('exp(')">exp</button>
+    <button class="btn fn" onclick="insert('log(')">ln</button>
+    <button class="btn fn" onclick="insert('sqrt(')">&radic;</button>
+    <button class="btn fn" onclick="insert('sinh(')">sinh</button>
+    <button class="btn fn" onclick="insert('cosh(')">cosh</button>
+    <button class="btn fn" onclick="insert('tanh(')">tanh</button>
+    <button class="btn fn" onclick="insert('asin(')">arcsin</button>
+    <button class="btn fn" onclick="insert('acos(')">arccos</button>
+    <button class="btn fn" onclick="insert('atan(')">arctan</button>
+  </div>
+
+  <div class="section-title">坐标范围 / 调控</div>
+  <div class="range-row">
+    <label>X:</label>
+    <input id="xmin" type="number" value="-5" step="0.1">
+    <span style="color:#aaa">~</span>
+    <input id="xmax" type="number" value="5" step="0.1">
+    <label style="margin-left:12px">Y:</label>
+    <input id="ymin" type="number" value="-5" step="0.1">
+    <span style="color:#aaa">~</span>
+    <input id="ymax" type="number" value="5" step="0.1">
+  </div>
+
+  <div class="range-row">
+    <label>Z:</label>
+    <input id="zmin" type="number" value="-3" step="0.1">
+    <span style="color:#aaa">~</span>
+    <input id="zmax" type="number" value="3" step="0.1">
+    <button class="auto-btn" id="auto-z-btn" onclick="toggleAutoZ()" title="自动：根据数据实际范围动态调整 Z 轴">自动</button>
+    <button class="auto-btn" onclick="resetZRange()" title="重置为默认 [-3, 3]">重置</button>
+  </div>
+
+  <div class="range-row">
+    <label>裁剪:</label>
+    <input id="clip-lo" type="number" value="-10" step="1" style="width:50px">
+    <span style="color:#aaa">~</span>
+    <input id="clip-hi" type="number" value="10" step="1" style="width:50px">
+    <span style="font-size:0.75em;color:#888;margin-left:4px">超出截断</span>
+  </div>
+
+  <div class="range-row">
+    <label>网格:</label>
+    <input id="resolution" type="range" min="30" max="150" value="80" step="10" style="flex:1;accent-color:#0078d4;">
+    <span id="res-val" style="font-size:0.78em;color:#888;min-width:30px;">80</span>
+  </div>
+  <div id="z-stats" class="z-stats">
+    <span>实际 Z: --</span>
+  </div>
+
+  <div class="section-title">预设函数（点击加载）</div>
+  <div class="presets">
+    <span class="preset" onclick="loadPreset('sin(sqrt(x^2 + y^2))')">涟漪</span>
+    <span class="preset" onclick="loadPreset('x^2 + y^2')">抛物面</span>
+    <span class="preset" onclick="loadPreset('sin(x) * cos(y)')">波面</span>
+    <span class="preset" onclick="loadPreset('exp(-(x^2 + y^2) / 2)')">高斯钟形</span>
+    <span class="preset" onclick="loadPreset('x^3 - 3*x*y^2')">猴鞍面</span>
+    <span class="preset" onclick="loadPreset('1 / (1 + x^2 + y^2)')">钟形曲面</span>
+    <span class="preset" onclick="loadPreset('sin(x) + sin(y)')">正弦和</span>
+    <span class="preset" onclick="loadPreset('x^2 - y^2')">马鞍面</span>
+  </div>
+
+  <div id="status">就绪</div>
+</div>
+
+<div class="main">
+  <div id="plot"></div>
+</div>
+
+<script>
+const input = document.getElementById('expr-input');
+const errMsg = document.getElementById('error-msg');
+const status = document.getElementById('status');
+const plotDiv = document.getElementById('plot');
+const zStatsEl = document.getElementById('z-stats');
+const resSlider = document.getElementById('resolution');
+const resVal = document.getElementById('res-val');
+const autoZBtn = document.getElementById('auto-z-btn');
+const zminInput = document.getElementById('zmin');
+const zmaxInput = document.getElementById('zmax');
+
+let autoZ = true; // auto-scale Z axis by default
+
+function insert(text) {
+  const s = input.selectionStart, e = input.selectionEnd;
+  input.value = input.value.slice(0, s) + text + input.value.slice(e);
+  input.focus();
+  input.setSelectionRange(s + text.length, s + text.length);
+}
+
+function backspaceExpr() {
+  const s = input.selectionStart, e = input.selectionEnd;
+  if (s !== e) { input.value = input.value.slice(0, s) + input.value.slice(e); input.setSelectionRange(s, s); }
+  else if (s > 0) { input.value = input.value.slice(0, s - 1) + input.value.slice(s); input.setSelectionRange(s - 1, s - 1); }
+  input.focus();
+}
+
+function clearExpr() { input.value = ''; input.focus(); }
+
+function loadPreset(expr) {
+  input.value = expr;
+  plot();
+}
+
+function toggleAutoZ() {
+  autoZ = !autoZ;
+  if (autoZ) {
+    autoZBtn.classList.add('active');
+    autoZBtn.textContent = '自动 ✓';
+    zminInput.disabled = true;
+    zmaxInput.disabled = true;
+  } else {
+    autoZBtn.classList.remove('active');
+    autoZBtn.textContent = '手动';
+    zminInput.disabled = false;
+    zmaxInput.disabled = false;
+  }
+  plot();
+}
+
+function resetZRange() {
+  zminInput.value = -3;
+  zmaxInput.value = 3;
+  if (!autoZ) plot();
+}
+
+resSlider.addEventListener('input', () => {
+  resVal.textContent = resSlider.value;
+});
+resSlider.addEventListener('change', plot);
+
+async function plot() {
+  const expr = input.value.trim();
+  if (!expr) { errMsg.textContent = '请输入函数表达式'; return; }
+
+  errMsg.textContent = '';
+  input.classList.remove('invalid');
+  status.textContent = '计算中...';
+
+  const xmin = +document.getElementById('xmin').value;
+  const xmax = +document.getElementById('xmax').value;
+  const ymin = +document.getElementById('ymin').value;
+  const ymax = +document.getElementById('ymax').value;
+  const clipLo = +document.getElementById('clip-lo').value;
+  const clipHi = +document.getElementById('clip-hi').value;
+  const N = +resSlider.value;
+
+  // Validate ranges
+  if (xmin >= xmax) { errMsg.textContent = 'X 范围无效: 最小值必须小于最大值'; return; }
+  if (ymin >= ymax) { errMsg.textContent = 'Y 范围无效: 最小值必须小于最大值'; return; }
+
+  const xs = linspace(xmin, xmax, N);
+  const ys = linspace(ymin, ymax, N);
+
+  let compiled;
+  try { compiled = math.compile(expr); } catch (e) {
+    errMsg.textContent = '表达式语法错误: ' + e.message;
+    input.classList.add('invalid');
+    status.textContent = '错误';
+    return;
+  }
+
+  const scope = { x: 0, y: 0, pi: Math.PI, e: Math.E };
+
+  // Compute Z and track actual statistics
+  let zMinActual = Infinity, zMaxActual = -Infinity;
+  let nanCount = 0, totalCount = N * N;
+  const Z = [];
+
+  try {
+    for (let i = 0; i < N; i++) {
+      const Zrow = [];
+      for (let j = 0; j < N; j++) {
+        scope.x = xs[j];
+        scope.y = ys[i];
+        const z = compiled.evaluate(scope);
+        if (typeof z !== 'number' || !isFinite(z)) {
+          Zrow.push(NaN);
+          nanCount++;
+        } else {
+          const clipped = Math.max(clipLo, Math.min(clipHi, z));
+          Zrow.push(clipped);
+          if (clipped < zMinActual) zMinActual = clipped;
+          if (clipped > zMaxActual) zMaxActual = clipped;
+        }
+      }
+      Z.push(Zrow);
+    }
+  } catch (e) {
+    errMsg.textContent = '计算错误: ' + e.message;
+    input.classList.add('invalid');
+    status.textContent = '错误';
+    return;
+  }
+
+  // If all NaN
+  if (nanCount === totalCount) {
+    errMsg.textContent = '计算结果全部为非数值，请检查函数定义域';
+    input.classList.add('invalid');
+    status.textContent = '错误';
+    return;
+  }
+  if (zMinActual === zMaxActual) { zMinActual -= 1; zMaxActual += 1; }
+
+  // Auto Z range: add 5% padding
+  const zPadding = (zMaxActual - zMinActual) * 0.05 || 0.5;
+  const zAutoMin = +(zMinActual - zPadding).toPrecision(4);
+  const zAutoMax = +(zMaxActual + zPadding).toPrecision(4);
+
+  if (autoZ) {
+    zminInput.value = zAutoMin;
+    zmaxInput.value = zAutoMax;
+  }
+  const zDisplayMin = autoZ ? zAutoMin : +zminInput.value;
+  const zDisplayMax = autoZ ? zAutoMax : +zmaxInput.value;
+
+  // Update stats display
+  const nanPct = ((nanCount / totalCount) * 100).toFixed(1);
+  zStatsEl.innerHTML = `
+    <span>实际 Z: [${zMinActual.toPrecision(4)}, ${zMaxActual.toPrecision(4)}]</span>
+    ${nanCount > 0 ? `<span style="color:#e67e00">NaN: ${nanPct}%</span>` : ''}
+  `;
+
+  const trace = {
+    type: 'surface',
+    x: xs, y: ys, z: Z,
+    colorscale: 'Viridis',
+    cmin: zDisplayMin,
+    cmax: zDisplayMax,
+    contours: {
+      z: { show: true, usecolormap: true, highlightcolor: 'rgba(0,0,0,0.5)', project: { z: true } }
+    },
+    lighting: { ambient: 0.6, diffuse: 0.8, roughness: 0.3, specular: 0.3 },
+  };
+
+  // Compute approximate tick spacing so ticks look reasonable
+  const zRange = zDisplayMax - zDisplayMin;
+  const zDtick = niceTick(zRange);
+
+  const layout = {
+    title: { text: `z = ${expr}`, font: { size: 16, color: '#333' } },
+    scene: {
+      xaxis: { title: 'x', range: [xmin, xmax], gridcolor: '#e0e0e0', color: '#555',
+               dtick: niceTick(xmax - xmin) },
+      yaxis: { title: 'y', range: [ymin, ymax], gridcolor: '#e0e0e0', color: '#555',
+               dtick: niceTick(ymax - ymin) },
+      zaxis: { title: 'z', range: [zDisplayMin, zDisplayMax], gridcolor: '#e0e0e0', color: '#555',
+               dtick: zDtick },
+      aspectmode: 'manual',
+      aspectratio: { x: 1, y: (ymax - ymin) / (xmax - xmin), z: 0.8 * zRange / (xmax - xmin) },
+      bgcolor: '#fafafa',
+    },
+    paper_bgcolor: '#fff',
+    plot_bgcolor: '#fff',
+    font: { color: '#333' },
+    margin: { l: 0, r: 0, t: 50, b: 0 },
+  };
+
+  const config = {
+    responsive: true,
+    displayModeBar: true,
+    modeBarButtonsToRemove: ['sendDataToCloud', 'autoScale2d', 'hoverClosestCartesian', 'hoverCompareCartesian'],
+    displaylogo: false,
+  };
+
+  Plotly.react(plotDiv, [trace], layout, config);
+  status.textContent = `z = ${expr}  [${N}×${N}, X∈[${xmin},${xmax}], Y∈[${ymin},${ymax}], Z∈[${zDisplayMin},${zDisplayMax}]]`;
+}
+
+// Pick sensible tick step: 0.1, 0.2, 0.5, 1, 2, 5, 10, ...
+function niceTick(range) {
+  const rough = range / 6;
+  const exp = Math.pow(10, Math.floor(Math.log10(rough)));
+  const mant = rough / exp;
+  let step;
+  if (mant <= 1.5) step = 1;
+  else if (mant <= 3.5) step = 2;
+  else if (mant <= 7.5) step = 5;
+  else step = 10;
+  return step * exp;
+}
+
+function linspace(a, b, n) {
+  const arr = new Array(n);
+  const step = (b - a) / (n - 1);
+  for (let i = 0; i < n; i++) arr[i] = a + step * i;
+  return arr;
+}
+
+// Event bindings
+let debounceTimer;
+input.addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(plot, 400);
+});
+['xmin','xmax','ymin','ymax','clip-lo','clip-hi'].forEach(id => {
+  document.getElementById(id).addEventListener('change', plot);
+});
+document.getElementById('resolution').addEventListener('change', plot);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); plot(); } });
+document.getElementById('plot-btn').addEventListener('click', plot);
+zminInput.addEventListener('change', () => { if (!autoZ) plot(); });
+zmaxInput.addEventListener('change', () => { if (!autoZ) plot(); });
+
+// Init: auto Z on by default
+autoZBtn.classList.add('active');
+autoZBtn.textContent = '自动 ✓';
+zminInput.disabled = true;
+zmaxInput.disabled = true;
+resVal.textContent = resSlider.value;
+
+// Initial plot
+plot();
+</script>
+
+</body>
+</html>
