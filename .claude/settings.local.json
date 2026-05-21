@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python plot3d.py)",
+      "Bash(MATPLOTLIBRC=/dev/null MPLBACKEND=Agg python -c ' *)",
+      "Bash(python plot3d.py --help)",
+      "Bash(MPLBACKEND=Agg python -c ' *)"
+    ]
+  }
+}
